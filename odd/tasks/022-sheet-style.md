@@ -293,6 +293,41 @@ merges `B2:E2`, `G2:H2`, `J2:K2`, `J12:K12`, `J19:K19`, filas a 28 px, `INGRESOS
 `G` 200, `H` 130, `I` 100, `J` 200, `K` 130, `L` 130 y la sangría de 24 pt en las
 líneas de `G:H`.
 
-Pendiente:
+### El estilo, en todas las pestañas (D3 aprobado el 2026-12-02)
 
-1. Extender el estilo al resto de pestañas cuando el dueño lo apruebe (D3).
+El dueño pidió extenderlo siempre al resto de las pestañas, así que el estilo ya no es
+del mes en curso: hay un comando que lo aplica a todas las de layout y el escritor lo
+aplica a la que escribe.
+
+`python -m banking style [--sheet NOMBRE]...` (`src/banking/cli/style.py`, lógica en
+`src/banking/sheets/restyle.py`) recorre el documento en el orden en que el dueño ve las
+pestañas y manda a cada una el mismo payload puro que usa el escritor —estilo y,
+después, anchos— en un `batchUpdate`. No escribe ningún valor: el fake de los tests
+falla si aparece un `update` o un `batch_clear`. Es idempotente, así que se puede
+repetir cuando haga falta, y `--sheet` limita el repaso a las pestañas nombradas.
+
+Qué pestaña entra y cuál no se decide por contenido, no por nombre —el nombre no sirve:
+la rejilla cruda de un mes archivado se llama igual que la pestaña de layout que la
+sustituyó—:
+
+- **Entra** la que tiene la cabecera `FECHA`/`BANCO`/`DESCRIPCIÓN`/`IMPORTE` en la fila 3
+  (`restyle.is_layout_tab`).
+- **No entra** la rejilla cruda (`2026-10`, cinco columnas: ahí `B:E`/`G:H`/`J:K` son
+  movimientos, no bloques) ni la que aún tiene el panel anterior a 022; ambas se
+  reportan con su motivo en vez de quedarse en silencio. Nombrarlas con `--sheet` es un
+  error (exit `2`), no un salto: el dueño pidió esa pestaña y el comando no puede
+  cumplirlo.
+
+`2026-10 Gastos` estaba en la geometría vieja —resumen en `J4:K6` con dos `#ERROR!`,
+saldos desde `J8`, una fila suelta `Saldos al`—, así que el 2026-12-02 se migró con
+`_write_summary_region`, el mismo camino que usa el refresco: conservó sus saldos
+(ING 2.803,40; Revolut 11,22; MyInvestor y Sabadell sin importe) y el `#ERROR!`
+desapareció, porque el resumen ya se calcula con sumas de un solo rango.
+
+Estado final del libro: `2026-10` (cruda, sin tocar), `2026-10 Gastos`, `2026-11` y
+`2026-12` con merges `B2:E2`, `G2:H2`, `J2:K2`, `J12:K12`, `J19:K19`, filas a 28 px,
+`INGRESOS` `#9BBB59`/`#92D050`, `RESUMEN MES` `#4F81BD`/`#548DD4`, `SALDO CUENTAS`
+`#C0504D`/`#FABF8F`, sangría de 24 pt en las líneas de `G:H` y anchos calculados por
+contenido en cada una. En `2026-10 Gastos` el bloque de gastos mezcla ingresos y gastos
+(lo escribía el pipeline viejo), así que su `Gastos míos` sale en negativo (−84,13): es
+el neto real de esa columna, no un fallo del panel.
