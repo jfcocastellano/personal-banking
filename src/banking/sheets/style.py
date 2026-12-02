@@ -16,17 +16,22 @@ from banking.sheets.layout import (
     _BALANCE_FIRST_ROW,
     _BALANCE_HEADER_ROW,
     _BALANCE_TITLE_ROW,
+    _COL_B,
+    _COL_E,
+    _COL_G,
+    _COL_H,
     _COL_J,
     _COL_K,
+    _EXPENSE_LAST_ROW,
     _INCOME_FIRST_ROW,
     _INCOME_HEADER_ROW,
     _INCOME_LAST_ROW,
     _INCOME_TITLE_ROW,
     _SUMMARY_HEADER_ROW,
     _SUMMARY_INCOME_ROW,
-    _SUMMARY_PANEL_LAST_ROW,
     _SUMMARY_TITLE_ROW,
     _SUMMARY_TOTAL_ROW,
+    _TITLE_ROW,
 )
 
 ARIAL = "Arial"
@@ -190,6 +195,13 @@ def format_requests(sheet_id: int) -> list[dict[str, Any]]:
     return requests
 
 
+# The balances block grows with the accounts (the layout caps it at eight rows, but a
+# tab holding more pushes the total past the fixed floor), and this payload is pure, so
+# it cannot take the row count as an argument. It paints the whole ``K`` body instead:
+# ``K`` only ever holds the panel, and a formatted empty cell is invisible.
+_PANEL_BODY_LAST_ROW = _EXPENSE_LAST_ROW  # 403
+
+
 def _right_hand_panel(sheet_id: int) -> list[dict[str, Any]]:
     """The ``J:K`` column: income table, month summary and account balances.
 
@@ -283,7 +295,7 @@ def _right_hand_panel(sheet_id: int) -> list[dict[str, Any]]:
         _repeat(
             sheet_id,
             _BALANCE_FIRST_ROW,
-            _SUMMARY_PANEL_LAST_ROW,
+            _PANEL_BODY_LAST_ROW,
             j,
             k,
             _cell_format(background=WHITE, bold=True, halign="LEFT"),
@@ -291,7 +303,7 @@ def _right_hand_panel(sheet_id: int) -> list[dict[str, Any]]:
         _repeat(
             sheet_id,
             _BALANCE_FIRST_ROW,
-            _SUMMARY_PANEL_LAST_ROW,
+            _PANEL_BODY_LAST_ROW,
             k,
             k,
             _cell_format(background=WHITE, bold=True, halign="CENTER", number_format=AMOUNT_FORMAT),
@@ -317,34 +329,44 @@ def row_height_requests(sheet_id: int, rows: int) -> list[dict[str, Any]]:
     ]
 
 
+def _merge_band(sheet_id: int, row: int, first_col: int, last_col: int) -> dict[str, Any]:
+    """Merge one title band across its block, so the label centres over the table."""
+    return {
+        "mergeCells": {
+            "range": {
+                "sheetId": sheet_id,
+                "startRowIndex": row - 1,
+                "endRowIndex": row,
+                "startColumnIndex": first_col,
+                "endColumnIndex": last_col + 1,
+            },
+            "mergeType": "MERGE_ROWS",
+        }
+    }
+
+
 def layout_requests(sheet_id: int, *, column_count: int) -> list[dict[str, Any]]:
     """Structural touches that are not pure cell formatting.
 
-    Merges the two ``J:K`` title bands that sit below the header, so they centre
-    across both columns like the income title, and leaves one empty column on the far
-    right. The trailing column is only inserted while the sheet still ends at ``K``,
-    so running this twice does not keep appending columns.
+    Merges the five title bands of the layout contract — ``B:E`` and ``G:H`` on the
+    title row, plus the three ``J:K`` panel titles — and leaves one empty column on
+    the far right. Merging is idempotent in the Sheets API (merging a range that is
+    already merged is a no-op), so the creation path and the daily refresh can both
+    send it and a tab that lost a band heals. The trailing column is only appended
+    while the sheet still ends at ``K``, so running this twice does not keep adding
+    columns.
     """
     j, k = _COL_J + 1, _COL_K + 1
-    requests: list[dict[str, Any]] = []
+    requests: list[dict[str, Any]] = [
+        _merge_band(sheet_id, _TITLE_ROW, _COL_B, _COL_E),
+        _merge_band(sheet_id, _TITLE_ROW, _COL_G, _COL_H),
+        _merge_band(sheet_id, _TITLE_ROW, _COL_J, _COL_K),
+    ]
     for title_row, accent in (
         (_SUMMARY_TITLE_ROW, BLUE_TITLE),
         (_BALANCE_TITLE_ROW, SALMON_TITLE),
     ):
-        requests.append(
-            {
-                "mergeCells": {
-                    "range": {
-                        "sheetId": sheet_id,
-                        "startRowIndex": title_row - 1,
-                        "endRowIndex": title_row,
-                        "startColumnIndex": _COL_J,
-                        "endColumnIndex": _COL_K + 1,
-                    },
-                    "mergeType": "MERGE_ROWS",
-                }
-            }
-        )
+        requests.append(_merge_band(sheet_id, title_row, _COL_J, _COL_K))
         requests.append(
             _repeat(
                 sheet_id,

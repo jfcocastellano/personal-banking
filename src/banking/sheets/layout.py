@@ -260,15 +260,6 @@ def _summary_panel_range_last_row(balance_count: int) -> int:
     return max(_summary_panel_last_row(balance_count), _SUMMARY_PANEL_LAST_ROW)
 
 
-# Every title is a merged J:K band, so all five are merged at creation.
-_TITLE_RANGES: tuple[str, ...] = (
-    f"B{_TITLE_ROW}:E{_TITLE_ROW}",
-    f"G{_TITLE_ROW}:H{_TITLE_ROW}",
-    f"J{_INCOME_TITLE_ROW}:K{_INCOME_TITLE_ROW}",
-    f"J{_SUMMARY_TITLE_ROW}:K{_SUMMARY_TITLE_ROW}",
-    f"J{_BALANCE_TITLE_ROW}:K{_BALANCE_TITLE_ROW}",
-)
-
 # The raw pipeline's five columns (``banking.sync._HEADERS``). Duplicated on
 # purpose: importing the sync pipeline from the sheet layer would invert the
 # dependency, and a test pins the two lists equal so they cannot drift apart.
@@ -785,41 +776,27 @@ def _write_summary_region(worksheet: gspread.Worksheet, balances: Sequence[Accou
         raise _translate_api_error(exc) from exc
 
 
-def _merge_titles(worksheet: gspread.Worksheet) -> None:
-    """Merge the five title bands the layout contract declares.
+def _apply_style(worksheet: gspread.Worksheet, spreadsheet: gspread.Spreadsheet) -> None:
+    """Paint the tab the way the owner's ledger looks, from the pure style payload.
 
-    Creation only: a merge is a structural property of the tab, and neither the
-    expense region nor the summary panel re-merges anything on update.
+    Every request in it is idempotent, so both paths send it: a month created today
+    is born with the look the owner approved (before this, a new tab was created with
+    nothing but bold titles, which is how ``2026-12`` came out flat), and a tab whose
+    formatting was lost or hand-mangled heals on the next daily pass. Merging an
+    already merged band is a no-op, and the trailing spacer column is only appended
+    while the tab still ends at ``K``.
     """
+    # Imported here, not at module level: ``style`` reads this module's geometry at
+    # import time, so a top-level import would close the cycle.
+    from banking.sheets.style import format_requests, layout_requests, row_height_requests
+
     try:
-        for title_range in _TITLE_RANGES:
-            worksheet.merge_cells(title_range)
-    except gspread.exceptions.APIError as exc:
-        raise _translate_api_error(exc) from exc
-
-
-def _apply_light_formatting(worksheet: gspread.Worksheet, balance_count: int) -> None:
-    """Bold the titles and headers, and use a euro format for the money cells.
-
-    The ``K`` range is the whole income/summary/balances panel, the same one
-    ``_write_summary_region`` formats on every later run, so the summary totals
-    look like money from the first run on.
-    """
-    try:
-        worksheet.format(f"B{_TITLE_ROW}:K{_TITLE_ROW}", _BOLD)
-        worksheet.format(f"B{_HEADER_ROW}:K{_HEADER_ROW}", _BOLD)
-        worksheet.format(
-            f"E{_EXPENSE_FIRST_ROW}:E{_EXPENSE_LAST_ROW}",
-            _MONEY_FORMAT,
-        )
-        worksheet.format(
-            f"H{_CATEGORY_FIRST_ROW}:H{_CATEGORY_TOTAL_ROW}",
-            _MONEY_FORMAT,
-        )
-        worksheet.format(
-            f"K{_INCOME_FIRST_ROW}:K{_summary_panel_range_last_row(balance_count)}",
-            _MONEY_FORMAT,
-        )
+        requests = [
+            *row_height_requests(worksheet.id, max(worksheet.row_count, _EXPENSE_LAST_ROW)),
+            *layout_requests(worksheet.id, column_count=worksheet.col_count),
+            *format_requests(worksheet.id),
+        ]
+        spreadsheet.batch_update({"requests": requests})
     except gspread.exceptions.APIError as exc:
         raise _translate_api_error(exc) from exc
 
@@ -870,14 +847,14 @@ class LayoutWriter:
                 # USER_ENTERED above turns ISO dates into date values; rewrite the
                 # expense block RAW so both paths leave B3:E403 in the same form.
                 _write_expense_region(worksheet, transactions)
-                _merge_titles(worksheet)
-                _apply_light_formatting(worksheet, balance_count=len(balances))
             else:
                 _ensure_not_raw_tab(worksheet)
                 _write_expense_region(worksheet, transactions)
                 _write_summary_region(worksheet, balances)
-            # Both paths: widths follow the content the tab now holds, hand-typed
-            # cells included, so a long description widens its column on its own.
+            # Both paths: the ledger look, then the widths, which follow the content
+            # the tab now holds (hand-typed cells included), so a long description
+            # widens its column on its own.
+            _apply_style(worksheet, spreadsheet)
             _apply_geometry(worksheet, spreadsheet)
         except (
             RawTabCollisionError,

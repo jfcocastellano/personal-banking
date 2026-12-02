@@ -30,6 +30,9 @@ from banking.sheets.layout import (
 from banking.sheets.writer import SheetsAccessError, SheetsQuotaExceededError
 
 EXPENSE_REGION = "B3:E403"
+# The API's exclusive ``endRowIndex`` for row 403, the shape the style ranges use.
+EXPENSE_LAST_ROW = 403
+COLUMN_LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 EXPENSE_HEADERS = ["FECHA", "BANCO", "DESCRIPCIÓN", "IMPORTE"]
 MONEY_FORMAT = {"numberFormat": {"type": "NUMBER", "pattern": '#,##0.00 "€"'}}
 BOLD = {"textFormat": {"bold": True}}
@@ -61,9 +64,12 @@ SUMMARY_TOTAL_FORMULA = "=K14-K15-K16"
 class FakeWorksheet:
     """Records gspread calls and enforces the region contract."""
 
-    def __init__(self, title: str) -> None:
+    def __init__(self, title: str, sheet_id: int = 1) -> None:
         self.title = title
-        self.id = 1
+        self.id = sheet_id
+        # A created tab is born with the layout's own geometry: 403 rows, A..K.
+        self.row_count = 403
+        self.col_count = 11
         self.cells: dict[tuple[int, int], Any] = {}
         self.full_updates: list[list[list[Any]]] = []
         self.region_updates: list[list[list[Any]]] = []
@@ -181,13 +187,6 @@ class FakeWorksheet:
         for name in names:
             self.formats.append((name, format))
 
-    def merge_cells(self, ranges: Any, merge_type: Any = None) -> None:
-        if not self._full_update_used:
-            raise AssertionError("merging before the grid write could drop the title text")
-        names = ranges if isinstance(ranges, list) else [str(ranges)]
-        for name in names:
-            self.merged.append(name)
-
 
 class FakeSpreadsheet:
     def __init__(self) -> None:
@@ -197,6 +196,34 @@ class FakeSpreadsheet:
 
     def batch_update(self, body: dict[str, Any]) -> None:
         self.batch_updates.append(body)
+        for request in body.get("requests", []):
+            merge = request.get("mergeCells")
+            if merge is not None:
+                sheet = self._sheet_by_id(merge["range"]["sheetId"])
+                first_row = merge["range"]["startRowIndex"] + 1
+                first_col = merge["range"]["startColumnIndex"] + 1
+                name = (
+                    f"{COLUMN_LETTERS[first_col - 1]}{first_row}:"
+                    f"{COLUMN_LETTERS[merge['range']['endColumnIndex'] - 1]}"
+                    f"{merge['range']['endRowIndex']}"
+                )
+                if sheet._full_update_used and not sheet.cells.get((first_row, first_col)):
+                    raise AssertionError(
+                        f"merging {name} after the grid write but with no label in it"
+                    )
+                sheet.merged.append(name)
+                continue
+            append = request.get("appendDimension")
+            if append is not None:
+                sheet = self._sheet_by_id(append["sheetId"])
+                if append["dimension"] == "COLUMNS":
+                    sheet.col_count += append["length"]
+
+    def _sheet_by_id(self, sheet_id: int) -> FakeWorksheet:
+        for sheet in self.sheets.values():
+            if sheet.id == sheet_id:
+                return sheet
+        raise AssertionError(f"no worksheet with id {sheet_id}")
 
     def worksheet(self, title: str) -> FakeWorksheet:
         try:
@@ -205,7 +232,9 @@ class FakeSpreadsheet:
             raise gspread.exceptions.WorksheetNotFound
 
     def add_worksheet(self, title: str, rows: int, cols: int) -> FakeWorksheet:
-        sheet = FakeWorksheet(title)
+        sheet = FakeWorksheet(title, sheet_id=len(self.sheets) + 1)
+        sheet.row_count = rows
+        sheet.col_count = cols
         self.sheets[title] = sheet
         self.added.append((title, rows, cols))
         return sheet
@@ -238,6 +267,19 @@ def _widths(spreadsheet: FakeSpreadsheet) -> dict[int, int]:
         for request in requests
         if "updateDimensionProperties" in request
     }
+
+
+def _style_requests(spreadsheet: FakeSpreadsheet) -> list[dict[str, Any]]:
+    """The style batch: every ``repeatCell`` that sets the ledger's font."""
+    return [
+        request
+        for body in spreadsheet.batch_updates
+        for request in body["requests"]
+        if "repeatCell" in request
+        and (request["repeatCell"]["cell"]["userEnteredFormat"].get("textFormat") or {}).get(
+            "fontFamily"
+        )
+    ]
 
 
 def _indented_rows(spreadsheet: FakeSpreadsheet) -> set[int]:
@@ -338,44 +380,50 @@ def test_creation_writes_every_block_and_applies_formatting() -> None:
     assert sheet.cells[(BALANCE_FIRST_ROW + 1, 11)] == 99.99
 
 
-def test_creation_applies_bold_titles_headers_and_money_formats() -> None:
+def test_creation_paints_the_tab_with_the_style_payload() -> None:
+    """A tab born today gets the owner's ledger look, not a flat bold title."""
     spreadsheet = FakeSpreadsheet()
     writer, _client = _writer(spreadsheet)
 
     writer.write("doc-1", "2026-08 Gastos", [_expense()], [_balance()])
 
     sheet = spreadsheet.sheets["2026-08 Gastos"]
-    # The exact creation-time ranges, in the order they are applied. The money
-    # format over the panel is the one the refresh uses (K4:K30 floor), so the
-    # summary totals look like money from the first run on and so do hand-typed
-    # income amounts.
-    assert sheet.formats == [
-        ("B2:K2", BOLD),
-        ("B3:K3", BOLD),
-        ("E4:E403", MONEY_FORMAT),
-        ("H4:H53", MONEY_FORMAT),
-        (f"K{INCOME_FIRST_ROW}:K{SUMMARY_LAST_ROW}", MONEY_FORMAT),
-    ]
-    formatted_ranges = [name for name, _format in sheet.formats]
-    # The balances-only range creation used to format (K22:K23 here) left the
-    # summary cells unformatted until a refresh; it must not come back.
-    assert not any(name.startswith("K22:K") for name in formatted_ranges)
-    # Only formatting ranges are used, never a whole-sheet clear/format.
-    assert "A1:K403" not in formatted_ranges
+    # The style is the same pure payload the ``banking style`` entry point uses, so
+    # the whole look arrives at once: fonts, amounts, accents and alignments.
+    formats = _style_requests(spreadsheet)
+    assert formats
+    assert {request["repeatCell"]["range"]["sheetId"] for request in formats} == {sheet.id}
+    fonts = {
+        request["repeatCell"]["cell"]["userEnteredFormat"]["textFormat"].get("fontFamily")
+        for request in formats
+        if request["repeatCell"]["cell"]["userEnteredFormat"].get("textFormat")
+    }
+    assert fonts == {"Arial"}
+    # Only the expense block is cleared (to rewrite it raw); no whole-sheet clear,
+    # and no title band is left unmerged.
+    assert sheet.cleared == [EXPENSE_REGION]
+    assert sheet.merged == ["B2:E2", "G2:H2", "J2:K2", "J12:K12", "J19:K19"]
 
 
-def test_creation_formats_a_panel_taller_than_the_fixed_floor() -> None:
-    """The creation range follows the same helper the refresh computes with."""
+def test_the_panel_money_format_reaches_the_last_row_of_the_tab() -> None:
+    """The style payload is pure, so it paints the whole ``K`` body, not a guess."""
     spreadsheet = FakeSpreadsheet()
     writer, _client = _writer(spreadsheet)
-    balances = [_balance(bank=f"Banco {index}") for index in range(1, 10)]
 
-    writer.write("doc-1", "2026-08 Gastos", [_expense()], balances)
+    writer.write("doc-1", "2026-08 Gastos", [_expense()], [_balance()])
 
-    sheet = spreadsheet.sheets["2026-08 Gastos"]
-    # Nine balances put the total on row 31, past the fixed floor of 30, so the
-    # range has to grow with the panel instead of being hardcoded.
-    assert (f"K{INCOME_FIRST_ROW}:K{SUMMARY_LAST_ROW + 1}", MONEY_FORMAT) in sheet.formats
+    money = {
+        (
+            request["repeatCell"]["range"]["startRowIndex"],
+            request["repeatCell"]["range"]["endRowIndex"],
+        )
+        for request in _style_requests(spreadsheet)
+        if request["repeatCell"]["range"]["startColumnIndex"] == 10  # K
+        and request["repeatCell"]["cell"]["userEnteredFormat"].get("numberFormat")
+    }
+    # The balances block grows with the accounts, so its money range stops only at
+    # the last expense row; a panel taller than the eight-row cap is still covered.
+    assert (BALANCE_FIRST_ROW - 1, EXPENSE_LAST_ROW) in money
 
 
 def test_creation_merges_the_five_title_ranges() -> None:
@@ -419,18 +467,19 @@ def test_creation_merges_after_the_grid_write_and_keeps_the_title_text() -> None
 # --- update path ------------------------------------------------------------
 
 
-def test_update_never_merges_again() -> None:
-    """A merge is structural: the update path only clears the two content regions."""
+def test_every_write_re_merges_the_title_bands_idempotently() -> None:
+    """Merging an already merged band is a no-op, so the style self-heals."""
     spreadsheet = FakeSpreadsheet()
     writer, _client = _writer(spreadsheet)
     writer.write("doc-1", "2026-08 Gastos", [_expense(day=1)], [_balance()])
     sheet = spreadsheet.sheets["2026-08 Gastos"]
+    bands = ["B2:E2", "G2:H2", "J2:K2", "J12:K12", "J19:K19"]
     creation_merges = list(sheet.merged)
 
     writer.write("doc-1", "2026-08 Gastos", [_expense(day=2)], [_balance()])
 
-    assert creation_merges == ["B2:E2", "G2:H2", "J2:K2", "J12:K12", "J19:K19"]
-    assert sheet.merged == creation_merges
+    assert creation_merges == bands
+    assert sheet.merged == bands * 2
     assert sheet.cleared == [EXPENSE_REGION, EXPENSE_REGION, SUMMARY_CLEAR]
 
 
@@ -470,9 +519,9 @@ def test_second_run_clears_and_rewrites_the_expense_region_and_the_panel() -> No
     assert sheet.cells[(4, 10)] == "Nómina"  # income table untouched, not rewritten
     assert sheet.cells[(SUMMARY_TOTAL_ROW, 11)] == "=K14-K15-K16"
     assert sheet.cells[(BALANCE_TITLE_ROW, 10)] == "SALDO CUENTAS"
-    # The creation-time formatting survives; the panel adds one money format.
-    assert len(sheet.formats) == 6
-    assert (f"K{INCOME_FIRST_ROW}:K{SUMMARY_LAST_ROW}", MONEY_FORMAT) in sheet.formats
+    # Only the panel's own money format goes through ``format``: the tab style now
+    # travels in the ``batch_update`` payload, which never rewrites a value.
+    assert sheet.formats == [(f"K{INCOME_FIRST_ROW}:K{SUMMARY_LAST_ROW}", MONEY_FORMAT)]
 
 
 def test_second_run_rewrites_the_panel_with_user_entered_so_formulas_evaluate() -> None:

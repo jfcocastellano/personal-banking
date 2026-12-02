@@ -276,10 +276,23 @@ geometría coincide con la tabla de arriba y los merges son `B2:E2`, `G2:H2`, `J
 Sabadell sin importe) se conservaron; `K4:K10` queda vacío a la espera de que el dueño
 teclee los ingresos, así que `Ingresos totales` marca 0 hasta entonces.
 
+El estilo no depende de ningún script suelto ni de la antigüedad de la pestaña:
+`_apply_style` se ejecuta en las **dos** rutas del escritor, después de escribir los
+valores y antes de `_apply_geometry`, y manda en un único `batch_update` los
+`mergeCells` de las cinco bandas de título, los `updateDimensionProperties` del alto de
+fila y el payload puro de `style.py` (`layout_requests` + `format_requests`). Todos sus
+requests son idempotentes —fusionar una banda ya fusionada es un no-op en la API—, así
+que una pestaña que perdió el aspecto se repinta en la siguiente pasada. La primera
+pestaña creada después de 022, `2026-12`, salió plana porque la creación solo ponía
+títulos en negrita y los rangos de dinero: no había ni colores, ni alineaciones, ni
+alto de 28 px, ni merges de panel. Se repintó el 2026-12-02 con `_apply_style` +
+`_apply_geometry` sobre la pestaña viva (sin tocar valores) y quedó idéntica a `2026-11`:
+merges `B2:E2`, `G2:H2`, `J2:K2`, `J12:K12`, `J19:K19`, filas a 28 px, `INGRESOS`
+`#9BBB59`/`#92D050`, `RESUMEN MES` `#4F81BD`/`#548DD4`, `SALDO CUENTAS`
+`#C0504D`/`#FABF8F`, anchos `A` 100, `B` 110, `C` 110, `D` 360, `E` 130, `F` 100,
+`G` 200, `H` 130, `I` 100, `J` 200, `K` 130, `L` 130 y la sangría de 24 pt en las
+líneas de `G:H`.
+
 Pendiente:
 
-1. Llamar a `format_requests`/`layout_requests` desde `layout.py` al crear una pestaña;
-   hoy diciembre nacería con el panel nuevo pero sin el estilo del libro.
-2. Comando `banking style --sheet 2026-11` (idempotente) para no depender de un script
-   suelto.
-3. Extender el estilo al resto de pestañas cuando el dueño lo apruebe (D3).
+1. Extender el estilo al resto de pestañas cuando el dueño lo apruebe (D3).

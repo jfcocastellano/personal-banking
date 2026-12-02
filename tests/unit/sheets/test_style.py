@@ -8,6 +8,7 @@ from banking.sheets.layout import (
     _BALANCE_FIRST_ROW,
     _BALANCE_HEADER_ROW,
     _BALANCE_TITLE_ROW,
+    _EXPENSE_LAST_ROW,
     _INCOME_FIRST_ROW,
     _INCOME_HEADER_ROW,
     _INCOME_LAST_ROW,
@@ -17,6 +18,7 @@ from banking.sheets.layout import (
     _SUMMARY_PANEL_LAST_ROW,
     _SUMMARY_TITLE_ROW,
     _SUMMARY_TOTAL_ROW,
+    _TITLE_ROW,
 )
 from banking.sheets.style import (
     AMOUNT_FORMAT,
@@ -68,7 +70,9 @@ def test_the_panel_covers_the_income_summary_and_balance_bands() -> None:
     # SALDO CUENTAS: title, header and the balance rows down to the floor.
     assert (_BALANCE_TITLE_ROW, _BALANCE_TITLE_ROW, 10, 11) in spans
     assert (_BALANCE_HEADER_ROW, _BALANCE_HEADER_ROW, 10, 11) in spans
-    assert (_BALANCE_FIRST_ROW, _SUMMARY_PANEL_LAST_ROW, 10, 11) in spans
+    # The balances block grows with the accounts and this payload takes no row count,
+    # so it paints ``K`` to the last row of the tab; a formatted empty cell is invisible.
+    assert (_BALANCE_FIRST_ROW, _EXPENSE_LAST_ROW, 10, 11) in spans
     assert _BALANCE_FIRST_ROW > _SUMMARY_TITLE_ROW
 
 
@@ -157,19 +161,19 @@ def test_the_money_pattern_is_the_reference_one() -> None:
     assert AMOUNT_FORMAT == "#,##0.00 _€"
 
 
-def test_layout_merges_the_summary_and_balance_titles_only() -> None:
+def test_layout_merges_the_five_title_bands() -> None:
     spans = [
         span
         for span in _row_spans(layout_requests(SHEET_ID, column_count=12), kind="mergeCells")
         if span[2:] == (10, 11)
     ]
 
+    # Merging is idempotent in the API, so this payload also re-merges the bands the
+    # creation path used to merge on its own: a tab that lost one heals on refresh.
     assert [span[:2] for span in spans] == [
+        (_TITLE_ROW, _TITLE_ROW),
         (_SUMMARY_TITLE_ROW, _SUMMARY_TITLE_ROW),
-        (
-            _BALANCE_TITLE_ROW,
-            _BALANCE_TITLE_ROW,
-        ),
+        (_BALANCE_TITLE_ROW, _BALANCE_TITLE_ROW),
     ]
 
 

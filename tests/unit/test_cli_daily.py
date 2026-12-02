@@ -686,7 +686,9 @@ def test_summary_json_names_the_failed_tab(
 
     payload = json.loads(path.read_text(encoding="utf-8"))
     assert payload["status"] == "sheets_failure"
-    assert payload["tab"] == "2026-11"
+    # The fallback is this month's tab, so the expectation cannot be a fixed string:
+    # a hardcoded month made this test fail as soon as the calendar moved on.
+    assert payload["tab"] == (tab_name or date.today().strftime("%Y-%m"))
 
 
 def test_summary_json_records_exit_four_when_the_notification_fails_on_a_partial_run(
