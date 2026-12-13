@@ -24,8 +24,7 @@ from banking.sheets.style import (
     AMOUNT_FORMAT,
     BLUE_HEADER,
     BLUE_TITLE,
-    GREEN_HEADER,
-    GREEN_TITLE,
+    GREEN,
     SALMON_TITLE,
     WHITE,
     format_requests,
@@ -105,10 +104,10 @@ def test_each_panel_block_keeps_its_accent_and_white_letters() -> None:
     requests = format_requests(SHEET_ID)
 
     for title_row, header_row, title_accent, header_accent in (
-        (_INCOME_TITLE_ROW, _INCOME_HEADER_ROW, GREEN_TITLE, GREEN_HEADER),
+        # INGRESOS and SALDO CUENTAS are one colour each: the owner asked for the title
+        # band and the ``CONCEPTO``/``CUENTA`` header below it to share the accent.
+        (_INCOME_TITLE_ROW, _INCOME_HEADER_ROW, GREEN, GREEN),
         (_SUMMARY_TITLE_ROW, _SUMMARY_HEADER_ROW, BLUE_TITLE, BLUE_HEADER),
-        # The balances block is one colour: the owner asked for its title band and its
-        # ``CUENTA``/``CANTIDAD`` header to share the accent.
         (_BALANCE_TITLE_ROW, _BALANCE_HEADER_ROW, SALMON_TITLE, SALMON_TITLE),
     ):
         title = _formats_at(requests, title_row, 10)[-1]

@@ -49,12 +49,12 @@ WHITE = _hex(0xFF, 0xFF, 0xFF)
 # The green of the shared-expenses catalogue (``G:H``) in the capture.
 LIGHT_ORANGE = _hex(0xFA, 0xBF, 0x8F)
 
-# Right-hand panel, taken from the capture the owner sent (task 022): each block is a
-# dark title band with white letters over a lighter header band of the same hue. The
-# balances block is the exception: the owner asked for title and header in one colour
-# (``SALMON_TITLE``), so ``LIGHT_ORANGE`` is left to the shared-expenses block.
-GREEN_TITLE = _hex(0x9B, 0xBB, 0x59)
-GREEN_HEADER = _hex(0x92, 0xD0, 0x50)
+# Right-hand panel, taken from the capture the owner sent (task 022). The owner has
+# since asked for each block to be one colour, title and header included: ``GREEN`` for
+# INGRESOS, ``SALMON_TITLE`` for SALDO CUENTAS. ``BLUE_TITLE``/``BLUE_HEADER`` keep the
+# two tones of his capture, and ``LIGHT_ORANGE`` is the accent of the shared-expenses
+# block (``G:H``).
+GREEN = _hex(0x9B, 0xBB, 0x59)
 BLUE_TITLE = _hex(0x4F, 0x81, 0xBD)
 BLUE_HEADER = _hex(0x54, 0x8D, 0xD4)
 SALMON_TITLE = _hex(0xC0, 0x50, 0x4D)
@@ -220,15 +220,17 @@ def _right_hand_panel(sheet_id: int) -> list[dict[str, Any]]:
             _INCOME_TITLE_ROW,
             j,
             k,
-            _cell_format(background=GREEN_TITLE, bold=True, color=WHITE, halign="CENTER"),
+            _cell_format(background=GREEN, bold=True, color=WHITE, halign="CENTER"),
         ),
+        # Same green as the title above it: the owner wants the income block to read as
+        # one band, like he asked for the balances.
         _repeat(
             sheet_id,
             _INCOME_HEADER_ROW,
             _INCOME_HEADER_ROW,
             j,
             k,
-            _cell_format(background=GREEN_HEADER, bold=True, color=WHITE, halign="LEFT"),
+            _cell_format(background=GREEN, bold=True, color=WHITE, halign="LEFT"),
         ),
         _repeat(
             sheet_id,
