@@ -26,7 +26,6 @@ from banking.sheets.style import (
     BLUE_TITLE,
     GREEN_HEADER,
     GREEN_TITLE,
-    LIGHT_ORANGE,
     SALMON_TITLE,
     WHITE,
     format_requests,
@@ -102,13 +101,15 @@ def _formats_at(requests: list[dict[str, Any]], row: int, column: int) -> list[d
     return formats
 
 
-def test_each_panel_block_is_a_dark_title_over_a_light_header() -> None:
+def test_each_panel_block_keeps_its_accent_and_white_letters() -> None:
     requests = format_requests(SHEET_ID)
 
     for title_row, header_row, title_accent, header_accent in (
         (_INCOME_TITLE_ROW, _INCOME_HEADER_ROW, GREEN_TITLE, GREEN_HEADER),
         (_SUMMARY_TITLE_ROW, _SUMMARY_HEADER_ROW, BLUE_TITLE, BLUE_HEADER),
-        (_BALANCE_TITLE_ROW, _BALANCE_HEADER_ROW, SALMON_TITLE, LIGHT_ORANGE),
+        # The balances block is one colour: the owner asked for its title band and its
+        # ``CUENTA``/``CANTIDAD`` header to share the accent.
+        (_BALANCE_TITLE_ROW, _BALANCE_HEADER_ROW, SALMON_TITLE, SALMON_TITLE),
     ):
         title = _formats_at(requests, title_row, 10)[-1]
         header = _formats_at(requests, header_row, 11)[-1]
@@ -155,6 +156,18 @@ def test_the_merged_title_bands_keep_their_dark_accent_and_white_letters() -> No
 
         assert title["backgroundColor"] == accent
         assert title["textFormat"]["foregroundColor"] == WHITE
+
+
+def test_the_spacer_column_is_reset_so_no_band_bleeds_into_it() -> None:
+    requests = layout_requests(SHEET_ID, column_count=12)
+
+    resets = [repeat for repeat in requests if repeat.get("repeatCell", {}).get("cell") == {}]
+
+    assert len(resets) == 1
+    grid = resets[0]["repeatCell"]["range"]
+    assert (grid["startColumnIndex"], grid["endColumnIndex"]) == (11, 12)  # column L only
+    assert (grid["startRowIndex"], grid["endRowIndex"]) == (0, 403)
+    assert resets[0]["repeatCell"]["fields"] == "userEnteredFormat"
 
 
 def test_the_money_pattern_is_the_reference_one() -> None:

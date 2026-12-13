@@ -324,10 +324,24 @@ saldos desde `J8`, una fila suelta `Saldos al`—, así que el 2026-12-02 se mig
 (ING 2.803,40; Revolut 11,22; MyInvestor y Sabadell sin importe) y el `#ERROR!`
 desapareció, porque el resumen ya se calcula con sumas de un solo rango.
 
+### Dos correcciones del dueño (2026-12-02)
+
+1. **Las bandas de `RESUMEN MES` y `SALDO CUENTAS` se salían a la columna `L`.** El
+   payload no las pintaba ahí —todas sus rejillas terminan en `K`—, así que era el
+   residuo de un repintado a mano de `2026-12` anterior a este camino único. El
+   gesto que queda es estructural: `layout_requests` termina con un `_reset_band`
+   sobre la columna espaciadora (`L`, filas 1-403) que suelta su
+   `userEnteredFormat`. Es idempotente y deja la columna limpia corra las veces que
+   corra, así que un parche a mano ya no sobrevive al siguiente repaso.
+2. **`SALDO CUENTAS` y su cabecera `CUENTA`/`CANTIDAD` van del mismo color**
+   (`SALMON_TITLE`, `#C0504D`, letras blancas). El naranja claro (`LIGHT_ORANGE`)
+   queda solo para el bloque de gastos comunes de `G:H`, donde sí es un acento; el
+   blanco sobre `#FABF8F` de la cabecera de saldos se leía mal.
+
 Estado final del libro: `2026-10` (cruda, sin tocar), `2026-10 Gastos`, `2026-11` y
 `2026-12` con merges `B2:E2`, `G2:H2`, `J2:K2`, `J12:K12`, `J19:K19`, filas a 28 px,
 `INGRESOS` `#9BBB59`/`#92D050`, `RESUMEN MES` `#4F81BD`/`#548DD4`, `SALDO CUENTAS`
-`#C0504D`/`#FABF8F`, sangría de 24 pt en las líneas de `G:H` y anchos calculados por
+`#C0504D`/`#C0504D`, sangría de 24 pt en las líneas de `G:H` y anchos calculados por
 contenido en cada una. En `2026-10 Gastos` el bloque de gastos mezcla ingresos y gastos
 (lo escribía el pipeline viejo), así que su `Gastos míos` sale en negativo (−84,13): es
 el neto real de esa columna, no un fallo del panel.

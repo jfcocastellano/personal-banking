@@ -276,9 +276,9 @@ def _style_requests(spreadsheet: FakeSpreadsheet) -> list[dict[str, Any]]:
         for body in spreadsheet.batch_updates
         for request in body["requests"]
         if "repeatCell" in request
-        and (request["repeatCell"]["cell"]["userEnteredFormat"].get("textFormat") or {}).get(
-            "fontFamily"
-        )
+        and (
+            (request["repeatCell"]["cell"].get("userEnteredFormat") or {}).get("textFormat") or {}
+        ).get("fontFamily")
     ]
 
 

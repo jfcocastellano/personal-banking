@@ -46,10 +46,13 @@ def _hex(red: int, green: int, blue: int) -> dict[str, float]:
 
 RED = _hex(0xFF, 0x00, 0x00)
 WHITE = _hex(0xFF, 0xFF, 0xFF)
+# The green of the shared-expenses catalogue (``G:H``) in the capture.
 LIGHT_ORANGE = _hex(0xFA, 0xBF, 0x8F)
 
 # Right-hand panel, taken from the capture the owner sent (task 022): each block is a
-# dark title band with white letters over a lighter header band of the same hue.
+# dark title band with white letters over a lighter header band of the same hue. The
+# balances block is the exception: the owner asked for title and header in one colour
+# (``SALMON_TITLE``), so ``LIGHT_ORANGE`` is left to the shared-expenses block.
 GREEN_TITLE = _hex(0x9B, 0xBB, 0x59)
 GREEN_HEADER = _hex(0x92, 0xD0, 0x50)
 BLUE_TITLE = _hex(0x4F, 0x81, 0xBD)
@@ -284,13 +287,15 @@ def _right_hand_panel(sheet_id: int) -> list[dict[str, Any]]:
             k,
             _cell_format(background=SALMON_TITLE, bold=True, color=WHITE, halign="CENTER"),
         ),
+        # Same colour as the title above it: the owner reads the balances block as one
+        # teja band, and white letters on the lighter orange were hard to make out.
         _repeat(
             sheet_id,
             _BALANCE_HEADER_ROW,
             _BALANCE_HEADER_ROW,
             j,
             k,
-            _cell_format(background=LIGHT_ORANGE, bold=True, color=WHITE, halign="LEFT"),
+            _cell_format(background=SALMON_TITLE, bold=True, color=WHITE, halign="LEFT"),
         ),
         _repeat(
             sheet_id,
@@ -329,6 +334,28 @@ def row_height_requests(sheet_id: int, rows: int) -> list[dict[str, Any]]:
     ]
 
 
+def _reset_band(sheet_id: int, first_row: int, last_row: int, column: int) -> dict[str, Any]:
+    """Put one column band back to the sheet's default look.
+
+    The spacer on the far right is the panel's breathing room, not part of any block,
+    but an ad-hoc paint can leave a title band bleeding into it. Dropping the whole
+    ``userEnteredFormat`` is idempotent: the API resets the range and nothing else.
+    """
+    return {
+        "repeatCell": {
+            "range": {
+                "sheetId": sheet_id,
+                "startRowIndex": first_row - 1,
+                "endRowIndex": last_row,
+                "startColumnIndex": column - 1,
+                "endColumnIndex": column,
+            },
+            "cell": {},
+            "fields": "userEnteredFormat",
+        }
+    }
+
+
 def _merge_band(sheet_id: int, row: int, first_col: int, last_col: int) -> dict[str, Any]:
     """Merge one title band across its block, so the label centres over the table."""
     return {
@@ -354,7 +381,8 @@ def layout_requests(sheet_id: int, *, column_count: int) -> list[dict[str, Any]]
     already merged is a no-op), so the creation path and the daily refresh can both
     send it and a tab that lost a band heals. The trailing column is only appended
     while the sheet still ends at ``K``, so running this twice does not keep adding
-    columns.
+    columns. The spacer column itself is reset to the sheet default every run, so a
+    band that bled into it from an ad-hoc paint does not survive.
     """
     j, k = _COL_J + 1, _COL_K + 1
     requests: list[dict[str, Any]] = [
@@ -387,4 +415,5 @@ def layout_requests(sheet_id: int, *, column_count: int) -> list[dict[str, Any]]
                 }
             }
         )
+    requests.append(_reset_band(sheet_id, 1, _PANEL_BODY_LAST_ROW, _COL_K + 2))
     return requests
